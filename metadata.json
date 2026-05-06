@@ -1,0 +1,6 @@
+{
+  "name": "Anthar-Jala Watch",
+  "description": "A community-driven groundwater monitoring app featuring a crowdsourced water-table heatmap and DIY borewell recharge guides.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": []
+}
