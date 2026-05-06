@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,6 +20,27 @@ import androidx.compose.ui.unit.sp
 import com.antharjala.watch.ui.theme.CyanGlitch
 import com.antharjala.watch.ui.theme.MagentaGlitch
 import com.antharjala.watch.ui.theme.BlackBg
+import com.antharjala.watch.ui.theme.MatrixGreen
+import com.antharjala.watch.ui.theme.AlertRed
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
+import android.util.Log
+import java.util.Locale
+import com.google.android.gms.maps.model.CameraPosition
+import com.google.android.gms.maps.model.LatLng
+import com.google.android.gms.maps.model.TileProvider
+import com.google.maps.android.heatmaps.WeightedLatLng
+import com.google.maps.android.compose.GoogleMap
+import com.google.maps.android.compose.MapProperties
+import com.google.maps.android.compose.MapUiSettings
+import com.google.maps.android.compose.TileOverlay
+import com.google.maps.android.compose.rememberCameraPositionState
+import com.google.maps.android.heatmaps.HeatmapTileProvider
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
+import com.antharjala.watch.data.BorewellData
+import androidx.compose.foundation.clickable
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -51,7 +72,7 @@ fun MainScreen() {
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Default.Map, contentDescription = "Map") },
+                    icon = { Icon(Icons.Default.Place, contentDescription = "Map") },
                     label = { Text("MAP", color = if(selectedTab == 1) MagentaGlitch else Color.Gray) }
                 )
                 NavigationBarItem(
@@ -74,13 +95,10 @@ fun MainScreen() {
     }
 }
 
-import android.widget.Toast
-import androidx.compose.ui.platform.LocalContext
-
 @Composable
 fun BorewellLogScreen() {
     val context = LocalContext.current
-    val db = FirebaseFirestore.getInstance()
+    val db = try { FirebaseFirestore.getInstance() } catch (e: Exception) { null }
     
     var depth by remember { mutableStateOf("") }
     var year by remember { mutableStateOf("") }
@@ -133,15 +151,18 @@ fun BorewellLogScreen() {
                         timestamp = System.currentTimeMillis()
                     )
                     
-                    db.collection("borewells")
-                        .add(entry)
-                        .addOnSuccessListener {
+                    db?.collection("borewells")
+                        ?.add(entry)
+                        ?.addOnSuccessListener {
                             Toast.makeText(context, "DATA_TRANSMITTED_SUCCESSFULLY", Toast.LENGTH_SHORT).show()
                             depth = ""; year = ""; yield = ""
                             isSubmitting = false
                         }
-                        .addOnFailureListener {
-                            Toast.makeText(context, "TRANSMISSION_FAILED", Toast.LENGTH_SHORT).show()
+                        ?.addOnFailureListener { e ->
+                            Toast.makeText(context, "FAILED: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                            isSubmitting = false
+                        } ?: run {
+                            Toast.makeText(context, "FIREBASE_NOT_CONFIGURED", Toast.LENGTH_SHORT).show()
                             isSubmitting = false
                         }
                 }
@@ -156,29 +177,13 @@ fun BorewellLogScreen() {
     }
 }
 
-import androidx.compose.ui.platform.LocalContext
-import com.google.android.gms.maps.model.CameraPosition
-import com.google.android.gms.maps.model.LatLng
-import com.google.android.gms.maps.model.TileProvider
-import com.google.maps.android.compose.GoogleMap
-import com.google.maps.android.compose.MapProperties
-import com.google.maps.android.compose.MapUiSettings
-import com.google.maps.android.compose.TileOverlay
-import com.google.maps.android.compose.rememberCameraPositionState
-import com.google.maps.android.heatmaps.HeatmapTileProvider
-import com.google.firebase.firestore.FirebaseFirestore
-import com.antharjala.watch.data.BorewellData
-import android.util.Log
-
-import com.google.android.gms.maps.model.WeightedLatLng
-
 enum class HeatmapLayer {
     DEPTH, YIELD
 }
 
 @Composable
 fun WaterMapScreen() {
-    val db = FirebaseFirestore.getInstance()
+    val db = try { FirebaseFirestore.getInstance() } catch (e: Exception) { null }
     var borewellList by remember { mutableStateOf<List<BorewellData>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var activeLayer by remember { mutableStateOf(HeatmapLayer.DEPTH) }
@@ -189,15 +194,17 @@ fun WaterMapScreen() {
     }
 
     LaunchedEffect(Unit) {
-        db.collection("borewells")
-            .get()
-            .addOnSuccessListener { result ->
+        db?.collection("borewells")
+            ?.get()
+            ?.addOnSuccessListener { result ->
                 val data = result.toObjects(BorewellData::class.java)
                 borewellList = data
                 isLoading = false
             }
-            .addOnFailureListener { e ->
+            ?.addOnFailureListener { e ->
                 Log.e("WaterMapScreen", "Error fetching data", e)
+                isLoading = false
+            } ?: run {
                 isLoading = false
             }
     }
@@ -298,13 +305,10 @@ fun LayerToggle(label: String, isSelected: Boolean, onClick: () -> Unit) {
     }
 }
 
-import com.google.firebase.firestore.Query
-import kotlinx.coroutines.launch
-
 @Composable
 fun AlertsScreen() {
     val context = LocalContext.current
-    val db = FirebaseFirestore.getInstance()
+    val db = try { FirebaseFirestore.getInstance() } catch (e: Exception) { null }
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     
@@ -319,10 +323,10 @@ fun AlertsScreen() {
 
     // Real-time listener
     LaunchedEffect(Unit) {
-        db.collection("borewells")
-            .orderBy("timestamp", Query.Direction.DESCENDING)
-            .limit(10)
-            .addSnapshotListener { snapshots, e ->
+        db?.collection("borewells")
+            ?.orderBy("timestamp", Query.Direction.DESCENDING)
+            ?.limit(10)
+            ?.addSnapshotListener { snapshots, e ->
                 if (e != null) {
                     Log.w("AlertsScreen", "Listen failed.", e)
                     return@addSnapshotListener
@@ -333,7 +337,7 @@ fun AlertsScreen() {
                     snapshots.documents.forEach { doc ->
                         val data = doc.toObject(BorewellData::class.java)
                         if (data != null && data.depth > 400) { // Threshold for "Critical"
-                            val alertMsg = "CRITICAL_DEPTH: ${data.depth}ft detected @ [${String.format("%.4f", data.latitude)}, ${String.format("%.4f", data.longitude)}]"
+                            val alertMsg = "CRITICAL_DEPTH: ${data.depth}ft detected @ [${"%.4f".format(Locale.US, data.latitude)}, ${"%.4f".format(Locale.US, data.longitude)}]"
                             newAlerts.add(alertMsg)
                             
                             // Trigger snackbar for the most recent critical event only
